@@ -1,0 +1,145 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="color-scheme" content="dark">
+    <title>Token Launch Radar</title>
+    <link rel="stylesheet" href="app.css">
+    <script src="../data.js" defer></script>
+    <script src="app.js" defer></script>
+  </head>
+  <body>
+    <div class="shell">
+      <header class="masthead">
+        <div class="brand">
+          <div class="brand-mark" aria-hidden="true"><span></span><span></span><span></span></div>
+          <div>
+            <p class="eyebrow">Independent protocol research</p>
+            <h1>Token Launch <span>Radar</span></h1>
+          </div>
+        </div>
+        <div class="snapshot">
+          <span class="live-dot" aria-hidden="true"></span>
+          <span>Snapshot</span>
+          <time id="snapshot-date">—</time>
+        </div>
+      </header>
+
+      <main>
+        <section class="stats-grid" id="stats" aria-label="Radar overview">
+          <article class="stat-card">
+            <span class="stat-label">Protocols ranked</span>
+            <strong id="stat-ranked">—</strong>
+            <span class="stat-note">un-tokenised candidates</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Watchlist covered</span>
+            <strong id="stat-watchlist">—</strong>
+            <span class="stat-note">included in this radar</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Combined TVL</span>
+            <strong id="stat-tvl">—</strong>
+            <span class="stat-note">across snapshot protocols</span>
+          </article>
+          <article class="stat-card">
+            <span class="stat-label">Live protocols set aside</span>
+            <strong id="stat-live">—</strong>
+            <span class="stat-note">used as comparables</span>
+          </article>
+        </section>
+
+        <details class="methodology">
+          <summary>
+            <span class="summary-title">Valuation methodology</span>
+            <span class="summary-hint">How to read these estimates</span>
+          </summary>
+          <ol id="methodology-list"></ol>
+        </details>
+
+        <section class="workspace" aria-label="Ranked protocols">
+          <div class="results">
+            <div class="section-heading">
+              <div>
+                <p class="eyebrow">Discovery &amp; analysis</p>
+                <h2>Protocol radar <span id="result-count"></span></h2>
+              </div>
+              <label class="sort-control">
+                <span>Sort by</span>
+                <select id="sort-select" aria-label="Sort protocols">
+                  <option value="rank">Rank / implied value</option>
+                  <option value="tvl_usd">TVL</option>
+                  <option value="change_7d">7d change</option>
+                  <option value="name">Name</option>
+                </select>
+              </label>
+            </div>
+
+            <form class="filters" id="filters">
+              <label class="search-field">
+                <span class="sr-only">Search protocols</span>
+                <span class="search-icon" aria-hidden="true">⌕</span>
+                <input id="search-input" type="search" placeholder="Search name or slug" autocomplete="off">
+              </label>
+              <label>
+                <span class="sr-only">Filter by category</span>
+                <select id="category-filter">
+                  <option value="">All categories</option>
+                </select>
+              </label>
+              <label>
+                <span class="sr-only">Filter by chain</span>
+                <input id="chain-filter" type="search" placeholder="Any chain" autocomplete="off">
+              </label>
+              <label class="check-control">
+                <input id="watchlist-filter" type="checkbox">
+                <span class="check-box" aria-hidden="true"></span>
+                <span>Watchlist only</span>
+              </label>
+              <button class="reset-button" id="reset-filters" type="button">Reset</button>
+            </form>
+
+            <div class="table-wrap">
+              <table>
+                <thead>
+                  <tr>
+                    <th scope="col" class="rank-col"><button data-sort="rank" type="button">Rank <span>↕</span></button></th>
+                    <th scope="col"><button data-sort="name" type="button">Protocol <span>↕</span></button></th>
+                    <th scope="col"><button data-sort="category" type="button">Category <span>↕</span></button></th>
+                    <th scope="col">Chains</th>
+                    <th scope="col" class="numeric"><button data-sort="tvl_usd" type="button">TVL <span>↕</span></button></th>
+                    <th scope="col" class="numeric"><button data-sort="change_7d" type="button">7d <span>↕</span></button></th>
+                    <th scope="col" class="numeric"><button data-sort="implied_value_usd" type="button">Implied value <span>↕</span></button></th>
+                    <th scope="col" class="watch-col">Watch</th>
+                  </tr>
+                </thead>
+                <tbody id="protocol-rows"></tbody>
+              </table>
+              <div class="empty-state" id="empty-state" hidden>
+                <span class="empty-mark" aria-hidden="true">⌕</span>
+                <strong>No protocols match</strong>
+                <p>Try a different search or clear one of the filters.</p>
+              </div>
+            </div>
+            <p class="table-footnote">Select any row to inspect its estimate, rationale, and activity plan.</p>
+          </div>
+
+          <aside class="detail-card" id="detail-panel" aria-live="polite">
+            <div class="detail-placeholder">
+              <span class="placeholder-mark" aria-hidden="true">◎</span>
+              <p class="eyebrow">Protocol brief</p>
+              <h2>Select a protocol</h2>
+              <p>Choose a row to see its complete radar profile.</p>
+            </div>
+          </aside>
+        </section>
+      </main>
+
+      <footer>
+        <span>Research estimates, not financial advice.</span>
+        <span id="floor-note"></span>
+      </footer>
+    </div>
+  </body>
+</html>
