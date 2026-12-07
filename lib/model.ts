@@ -39,6 +39,7 @@ export interface RadarRow {
   category_ratio: number;
   thesis: string;
   farm_steps: string[];
+  farm_summary: string;
 }
 
 export interface Radar {
@@ -212,88 +213,365 @@ function clamp(value: number, lower: number, upper: number): number {
   return Math.max(lower, Math.min(upper, value));
 }
 
+type FarmTier = 'large' | 'established' | 'growing' | 'early';
+
+function farmTier(tvl: number): { name: FarmTier; position: string } {
+  if (tvl >= 1_000_000_000) return { name: 'large', position: '$200-$500' };
+  if (tvl >= 100_000_000) return { name: 'established', position: '$100-$250' };
+  if (tvl >= 20_000_000) return { name: 'growing', position: '$50-$100' };
+  return { name: 'early', position: '$20-$50' };
+}
+
 function categoryPlan(category: string | null, salt: number): string[] {
   const lower = (category ?? '').toLowerCase();
+  if (lower.includes('risk curator') || lower.includes('capital allocator')) {
+    return salt % 2 === 0
+      ? [
+          'review the curator vault allocations and deposit a test position of about {position} into one curated vault',
+          'compare a second vault risk report and add a measured test position of about {position} only if it fits',
+          'check the vault performance and risk report before changing the allocation',
+          'move or add a measured test position of about {position} between the curated vaults',
+          'check performance, then withdraw a portion of your curated-vault position',
+        ]
+      : [
+          'inspect the curator allocation breakdown and deposit a test position of about {position} into one vault',
+          'review a second curated vault report before adding a test position of about {position}',
+          'compare reported risk and performance across the two vaults',
+          'add or move a measured test position of about {position} toward the better-fitting vault',
+          'review performance and withdraw a portion from the curated vault',
+        ];
+  }
+  if (lower.includes('derivative') || lower.includes('perp')) {
+    return salt % 2 === 0
+      ? [
+          'open a perp test position of about {position} with conservative leverage',
+          'set a stop and adjust margin within your test position of about {position}',
+          'check liquidation distance and funding before changing the margin',
+          'close part of the perp position and review the remaining exposure',
+          'close or hold the remainder after reviewing funding paid and settlement',
+        ]
+      : [
+          'open a small perp position of about {position} using conservative leverage',
+          'place a stop and add only measured margin within your test position of about {position}',
+          'check the health buffer and current funding rate',
+          'reduce part of the position and confirm the remaining exposure',
+          'review funding paid, then close the position or leave it deliberately open',
+        ];
+  }
+  if (lower.includes('cdp') || lower.includes('stablecoin mint')) {
+    return salt % 2 === 0
+      ? [
+          'lock collateral worth about {position} in the protocol',
+          'mint a small amount of its stablecoin against collateral worth about {position}',
+          'check the collateral ratio and liquidation threshold before proceeding',
+          'repay part of the minted stablecoin and confirm the ratio improves',
+          'redeem a portion of the collateral after checking the remaining ratio',
+        ]
+      : [
+          'deposit a test position of about {position} as collateral',
+          'mint a modest amount of the protocol stablecoin against about {position} in collateral',
+          'review the collateral ratio and available safety buffer',
+          'repay part of the stablecoin debt and recheck the ratio',
+          'withdraw some collateral only after confirming the position remains safe',
+        ];
+  }
+  if (lower.includes('basis trading') || lower.includes('synthetic')) {
+    return salt % 2 === 0
+      ? [
+          'open the protocol hedged pair with a test position of about {position}',
+          'check the current funding or basis rate before adjusting either leg',
+          'rebalance the hedge using a test position of about {position} to keep exposure measured',
+          'review the spread earned and the cost of carrying both legs',
+          'close one leg first, then close the other and confirm settlement',
+        ]
+      : [
+          'open the product hedged pair using a test position of about {position}',
+          'inspect the basis or funding rate for both legs',
+          'rebalance the hedge with a test position of about {position} if exposure has drifted',
+          'record spread earned and compare it with fees and funding',
+          'close the first leg, then the second, and verify both settlements',
+        ];
+  }
+  if (lower.includes('rwa') || lower.includes('real world asset')) {
+    return salt % 2 === 0
+      ? [
+          'complete the product onboarding or eligibility step it presents',
+          'make a small allocation with a test position of about {position}',
+          'review the asset report, valuation date, and redemption terms',
+          'hold through a reporting cycle or add a measured test position of about {position}',
+          'review the latest report and redeem a portion if the terms still fit',
+        ]
+      : [
+          'finish the displayed onboarding and eligibility checks before investing',
+          'allocate a test position of about {position} to the eligible asset',
+          'read the latest asset report and note its reporting period',
+          'hold through one reporting cycle or add a test position of about {position}',
+          'check the updated report and redeem a portion through the stated process',
+        ];
+  }
+  if (lower.includes('index')) {
+    return salt % 2 === 0
+      ? [
+          'buy a test position of about {position} in the index token or basket',
+          'review the current constituents and their weights',
+          'check the index fees and rebalance rules before adding exposure',
+          'add a measured test position of about {position} at a rebalance',
+          'compare fees with holding one constituent and redeem part of the index',
+        ]
+      : [
+          'purchase a small index-basket position of about {position}',
+          'inspect the constituent list, weights, and concentration',
+          'review the fee schedule and how constituents are rebalanced',
+          'add a measured position of about {position} when the basket rebalances',
+          'compare costs with a single asset and redeem part of the basket',
+        ];
+  }
+  if (lower.includes('launchpad') || lower.includes('launch pad')) {
+    return salt % 2 === 0
+      ? [
+          'review a live or recent launch and read its participation terms',
+          'complete the stated participation step for a test position of about {position}',
+          'check the allocation result or claim status in the launch interface',
+          'review the vesting schedule, unlock dates, and claim requirements',
+          'record the outcome and repeat only if the terms are fair',
+        ]
+      : [
+          'choose a live or recent launch and inspect eligibility and sale terms',
+          'participate with a small amount of about {position} if the terms are clear',
+          'verify the allocation or claim status after the sale',
+          'check vesting dates and estimate when tokens become transferable',
+          'record the result and consider another launch only if terms are fair',
+        ];
+  }
+  if (lower.includes('prediction market') || lower.includes('prediction')) {
+    return salt % 2 === 0
+      ? [
+          'fund the market account with a test balance of about {position}',
+          'take a small position of about {position} on a liquid market',
+          'compare the market price with your own probability estimate',
+          'sell part of the position or let one market settle',
+          'verify the settlement and withdraw the proceeds to your wallet',
+        ]
+      : [
+          'add a small balance of about {position} to the prediction market',
+          'enter a liquid market with a test position of about {position}',
+          'check the quoted price against your independent estimate',
+          'exit one position or wait for that market to settle',
+          'confirm the result and withdraw the available proceeds',
+        ];
+  }
+  if (lower.includes('payment') || lower.includes('card')) {
+    return salt % 2 === 0
+      ? [
+          'complete the account setup and review the supported payment methods',
+          'top up a working balance of about {position} or make a small payment',
+          'pay a real bill or invoice of about {position} if the product supports it',
+          'compare the recorded fees with a normal transfer of the same size',
+          'keep a small working balance of about {position} for a week and review activity',
+        ]
+      : [
+          'finish account setup and check which funding methods are available',
+          'make a small payment or top up about {position} in working balance',
+          'pay a real invoice of about {position} if supported and verify the recipient details',
+          'review the fee record against an ordinary transfer',
+          'hold about {position} as a working balance for a week, then review it',
+        ];
+  }
+  if (lower.includes('option')) {
+    return salt % 2 === 0
+      ? [
+          'review the option chain or vault terms and choose a defined-risk route',
+          'buy or write one small contract, or deposit about {position} in an options vault',
+          'check the payoff profile, expiry, and maximum loss before proceeding',
+          'review the position and make a measured follow-up of about {position} only if risk still fits',
+          'let the contract settle or close early, then record premium paid or earned',
+        ]
+      : [
+          'inspect the option chain or vault strategy, fees, and expiry details',
+          'take one small contract or make an options-vault test deposit of about {position}',
+          'check the payoff at expiry and the position risk if price moves',
+          'review the exposure and adjust by about {position} only if the risk still fits',
+          'settle or close early and record the premium paid or earned',
+        ];
+  }
+  if (lower.includes('insurance') || lower.includes('cover')) {
+    return salt % 2 === 0
+      ? [
+          'review a coverage pool and its exclusions before buying protection',
+          'buy cover for a position you actually hold, using a test position of about {position}',
+          'check claim terms, waiting periods, and covered events',
+          'hold through the stated cover period and monitor expiry',
+          'renew deliberately or let cover lapse after reviewing the position',
+        ]
+      : [
+          'inspect a coverage pool, provider terms, and exclusions',
+          'purchase cover for an existing position worth about {position}',
+          'verify the claim process and coverage period before relying on it',
+          'keep the cover active through its period and check expiry status',
+          'renew only if needed or let the policy lapse deliberately',
+        ];
+  }
+  if (lower.includes('nft') || lower.includes('non-fungible')) {
+    return salt % 2 === 0
+      ? [
+          'list or bid about {position} on one item after checking its history',
+          'complete one small purchase or sale within your test budget of {position}',
+          'verify settlement and token ownership in your wallet',
+          'review marketplace fees and the final amount received',
+          'repeat with a second item only if the first settled cleanly',
+        ]
+      : [
+          'choose one item and place a measured bid or listing of about {position}',
+          'complete a small sale or purchase capped at about {position}',
+          'confirm the item and payment settled to the expected wallet',
+          'check the fees deducted from the completed trade',
+          'try a second item only after the first settlement is verified',
+        ];
+  }
+  if (lower.includes('token locker') || lower.includes('locker')) {
+    return salt % 2 === 0
+      ? [
+          'create a test lock with tokens worth about {position}',
+          'verify the lock amount, owner, and unlock date in the public record',
+          'check the unlock path and extend or add a small amount if appropriate',
+          'wait for the unlock date or use the documented test/simulation path',
+          'withdraw after unlock and confirm the returned balance',
+        ]
+      : [
+          'open a small test lock of about {position} through the protocol',
+          'check the public lock record and confirm its parameters',
+          'extend the lock or add a measured amount of about {position}',
+          'verify the documented unlock path before the lock expires',
+          'withdraw once unlocked and confirm the tokens returned',
+        ];
+  }
+  if (lower.includes('staking pool') || lower.includes('staking-pool')) {
+    return salt % 2 === 0
+      ? [
+          'delegate or stake a test position of about {position} in the pool',
+          'check the validator or pool choice, commission, and delegation status',
+          'claim or compound one reward cycle and verify the balance',
+          'review rewards and commission before adding a test position of about {position}',
+          'unstake a portion and check the stated unbonding period',
+        ]
+      : [
+          'stake or delegate about {position} to a selected pool',
+          'verify the validator, commission, and active stake record',
+          'claim or compound one available reward cycle',
+          'compare realized rewards with commission before adding a test position of about {position}',
+          'unstake part of the position and wait out the unbonding period',
+        ];
+  }
   if (lower.includes('dex') || lower.includes('exchange')) {
     return salt % 2 === 0
       ? [
-          'make a small swap through a liquid pair',
-          'compare two routes, then trade the lower-fee route',
-          'place a second small swap on a different pair',
-          'review pool depth and complete one measured swap',
-          'check the activity history and repeat a modest trade',
+          'swap a test position of about {position} through a liquid pair',
+          'compare two routes and trade a test position of about {position} on the lower-fee route',
+          'check pool depth, price impact, and recent liquidity',
+          'swap a test position of about {position} on a second supported pair',
+          'review the activity history and confirm the swaps settled',
         ]
       : [
-          'check price impact and execute a small routed swap',
-          'trade a modest amount on a second supported pair',
-          'compare quotes and choose the route with lower fees',
-          'review recent pool activity before making a small swap',
+          'check price impact, then swap a test position of about {position} through a liquid route',
+          'trade a test position of about {position} on a second supported pair',
+          'compare current quotes and choose the route with lower fees',
+          'review pool activity before swapping a test position of about {position}',
           'repeat the best-quoted trade and verify its settlement',
         ];
   }
   if (lower.includes('lend') || lower.includes('credit')) {
     return salt % 2 === 0
       ? [
-          'supply a small amount to an active market',
-          'inspect borrow rates and open a conservative borrow',
-          'repay that borrow and review the position health',
-          'supply to a second supported market',
+          'supply a test position of about {position} to an active market',
+          'check borrow rates and open a conservative borrow against the deposit',
+          'review the health factor and repay part of the borrow if needed',
+          'supply a test position of about {position} to a second supported market',
           'withdraw part of the deposit and confirm settlement',
         ]
       : [
-          'deposit a modest amount as collateral in a supported market',
-          'borrow a small amount and check the health factor',
-          'repay the borrowed amount and confirm the balance',
-          'compare lending rates before supplying to another market',
+          'deposit a test position of about {position} as collateral in a supported market',
+          'borrow conservatively and check the position health factor',
+          'repay part of the borrow and confirm the updated balance',
+          'compare lending rates before supplying a test position of about {position} to another market',
           'withdraw some collateral after checking that the position is safe',
         ];
   }
   if (lower.includes('yield') || lower.includes('vault')) {
     return salt % 2 === 0
       ? [
-          'deposit a small amount into a vault with a clear strategy',
-          'review the vault allocation and add a measured deposit',
-          'claim or reinvest available yield if the interface supports it',
-          'compare the vault fee details and make a small follow-up deposit',
+          'deposit a test position of about {position} into a vault with a clear strategy',
+          'review the vault allocation and add a test position of about {position}',
+          'check the reported yield and claim or reinvest if the interface supports it',
+          'compare vault fees before making a measured follow-up deposit of about {position}',
           'withdraw a portion and check the receipt and settlement',
         ]
       : [
-          'choose a vault after reviewing its strategy and deposit a small amount',
-          'check the share balance and add a measured follow-up deposit',
-          'review the reported yield and claim or reinvest it if available',
-          'compare withdrawal terms before adding funds to the chosen vault',
+          'review the vault strategy and deposit a test position of about {position}',
+          'check the share balance and add a test position of about {position}',
+          'review reported yield and claim or reinvest it if available',
+          'compare withdrawal terms before adding a measured test position of about {position}',
           'redeem a small portion of the vault position and verify receipt',
         ];
   }
+  if (lower.includes('chain')) {
+    return salt % 2 === 0
+        ? [
+            'bridge or deposit a test balance of about {position} onto the chain',
+            'make several ordinary transactions and verify each confirmation',
+            'use one native application and check the transaction in the explorer',
+            'keep a small gas balance of about {position} available for later use',
+            'transact again a week later and confirm the explorer records the activity',
+          ]
+        : [
+            'move about {position} onto the chain using its supported bridge or deposit',
+            'send several ordinary transactions and check their confirmations',
+            'try one native application and verify its explorer record',
+            'retain about {position} for gas and routine activity',
+            'make another transaction a week later and confirm it is indexed',
+          ];
+  }
   return salt % 2 === 0
     ? [
-        'complete the main product action with a small test amount',
+        'complete the main product action with a test position of about {position}',
         'review the resulting position or transaction in the interface',
-        'use a second core feature with a measured amount',
+        'use a second core feature with a test position of about {position}',
         'check fees and activity history, then repeat the useful action',
         'close or withdraw a small position where the product supports it',
       ]
     : [
-        'open the product dashboard and run its primary feature with a small amount',
+        'open the product dashboard and run its primary feature with a test position of about {position}',
         'check the transaction status and save the resulting position details',
-        'test another core feature using a separate measured amount',
+        'test another core feature using a test position of about {position}',
         'review the fee record and repeat the action that completed successfully',
         'settle or withdraw a small position if the product offers that option',
       ];
 }
 
-function makeFarmSteps(protocol: Protocol, salt: number): string[] {
+function makeFarmSteps(protocol: Protocol, salt: number): { steps: string[]; summary: string } {
   const category = protocol.category ?? 'uncategorized';
   const chains = protocol.chains.length > 0 ? protocol.chains : ['its supported network'];
-  const actions = categoryPlan(protocol.category, salt);
+  const tier = farmTier(protocol.tvl_usd);
+  const actions = categoryPlan(protocol.category, salt).map((action) =>
+    action.replaceAll('{position}', tier.position),
+  );
   const timeSlots = [15, 20, 25, 30, 35];
   const costSlots = [2, 4, 6, 8, 10, 12];
-  return actions.map((action, index) => {
+  const steps = actions.map((action, index) => {
     const chain = chains[(index + salt) % chains.length]!;
     const cost = costSlots[(salt + index * 3) % costSlots.length]!;
     const minutes = timeSlots[(salt + index * 2) % timeSlots.length]!;
-    return `On ${chain}, use ${protocol.name} (${category}) to ${action}; budget about $${cost} in gas and allow ${minutes} minutes.`;
+    return {
+      text: `On ${chain}, use ${protocol.name} (${category}) to ${action}; budget about $${cost} in gas and allow ${minutes} minutes.`,
+      cost,
+      minutes,
+    };
   });
+  const sumGas = steps.reduce((total, step) => total + step.cost, 0);
+  const sumMinutes = steps.reduce((total, step) => total + step.minutes, 0);
+  return {
+    steps: steps.map(({ text }) => text),
+    summary: `Plan total: about $${sumGas} in gas across 5 steps and roughly ${sumMinutes} minutes of active work; sized for a ${tier.name} protocol — repeat the core action weekly rather than in one burst.`,
+  };
 }
 
 function makeThesis(
@@ -495,6 +773,7 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
     const protocol = entry.protocol;
     const valueLow = Math.min(value, entry.valueLow);
     const valueHigh = Math.max(value, entry.valueHigh);
+    const farmPlan = makeFarmSteps(protocol, entry.salt);
     return {
       slug: protocol.slug,
       name: protocol.name,
@@ -529,7 +808,8 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
         entry.flags,
         entry.ageYears,
       ),
-      farm_steps: makeFarmSteps(protocol, entry.salt),
+      farm_steps: farmPlan.steps,
+      farm_summary: farmPlan.summary,
     };
   });
 
