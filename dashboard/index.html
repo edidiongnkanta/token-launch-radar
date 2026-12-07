@@ -44,7 +44,7 @@
             <span class="stat-note">across snapshot protocols</span>
           </article>
           <article class="stat-card">
-            <span class="stat-label">Live protocols set aside</span>
+            <span class="stat-label">Tokenised protocols</span>
             <strong id="stat-live">—</strong>
             <span class="stat-note">used as comparables</span>
           </article>
@@ -71,6 +71,7 @@
                   <option value="rank">Rank / implied value</option>
                   <option value="tvl_usd">TVL</option>
                   <option value="change_7d">7d change</option>
+                  <option value="confidence_score">Confidence</option>
                   <option value="name">Name</option>
                 </select>
               </label>
@@ -110,6 +111,7 @@
                     <th scope="col">Chains</th>
                     <th scope="col" class="numeric"><button data-sort="tvl_usd" type="button">TVL <span>↕</span></button></th>
                     <th scope="col" class="numeric"><button data-sort="change_7d" type="button">7d <span>↕</span></button></th>
+                    <th scope="col" class="numeric"><button data-sort="confidence_score" type="button">Confidence <span>↕</span></button></th>
                     <th scope="col" class="numeric"><button data-sort="implied_value_usd" type="button">Implied value <span>↕</span></button></th>
                     <th scope="col" class="watch-col">Watch</th>
                   </tr>
@@ -120,6 +122,13 @@
                 <span class="empty-mark" aria-hidden="true">⌕</span>
                 <strong>No protocols match</strong>
                 <p>Try a different search or clear one of the filters.</p>
+              </div>
+            </div>
+            <div class="compare-bar" id="compare-bar" hidden>
+              <span id="compare-selection"></span>
+              <div>
+                <button class="compare-action" id="compare-open" type="button" disabled>Compare side by side</button>
+                <button class="compare-clear" id="compare-clear" type="button">Clear</button>
               </div>
             </div>
             <p class="table-footnote">Select any row to inspect its estimate, rationale, and activity plan.</p>
@@ -134,12 +143,37 @@
             </div>
           </aside>
         </section>
+
+        <details class="methodology set-aside">
+          <summary>
+            <span class="summary-title">Set aside — and why</span>
+            <span class="summary-hint" id="set-aside-hint">0 products of assets that already trade</span>
+          </summary>
+          <div class="set-aside-content">
+            <p>These protocols record no token of their own in the snapshot, but each is a wrapped, staked, bridged or exchange product of an asset whose token already trades, so the radar does not rank them as launches; the 416 tokenised protocols serve as the comparables behind every estimate.</p>
+            <div class="set-aside-table-wrap">
+              <table class="set-aside-table">
+                <thead><tr><th>Name</th><th>Category</th><th>TVL</th><th>Reason</th></tr></thead>
+                <tbody id="set-aside-rows"></tbody>
+              </table>
+            </div>
+          </div>
+        </details>
       </main>
 
       <footer>
         <span>Research estimates, not financial advice.</span>
         <span id="floor-note"></span>
       </footer>
+    </div>
+    <div class="compare-modal" id="compare-modal" hidden>
+      <section class="compare-dialog" role="dialog" aria-modal="true" aria-labelledby="compare-title">
+        <header class="compare-modal-header">
+          <div><p class="eyebrow">Side-by-side analysis</p><h2 id="compare-title">Protocol comparison</h2></div>
+          <button class="modal-close" id="compare-close" type="button" aria-label="Close comparison">×</button>
+        </header>
+        <div class="compare-table-wrap" id="compare-content"></div>
+      </section>
     </div>
   </body>
 </html>
