@@ -24,6 +24,12 @@ export interface RadarRow {
   name: string;
   rank: number;
   implied_value_usd: number;
+  value_low_usd: number;
+  value_high_usd: number;
+  confidence: 'High' | 'Moderate' | 'Low';
+  confidence_score: number;
+  peers: number;
+  flags: string[];
   tvl_usd: number;
   category: string | null;
   chains: string[];
@@ -39,6 +45,27 @@ export interface Radar {
   generated_from: string;
   floor_usd: number;
   rows: RadarRow[];
+  comparables: {
+    category: string;
+    peers: number;
+    median_ratio: number;
+    q1: number;
+    q3: number;
+    top_peers: {
+      name: string;
+      slug: string;
+      mcap_usd: number;
+      tvl_usd: number;
+      ratio: number;
+    }[];
+  }[];
+  set_aside: {
+    slug: string;
+    name: string;
+    category: string | null;
+    tvl_usd: number;
+    reason: string;
+  }[];
   stats: {
     candidates: number;
     set_aside: number;
@@ -133,21 +160,44 @@ function median(values: number[]): number {
     : ordered[middle]!;
 }
 
+function shrinkRatio(local: number, global: number, peers: number): number {
+  if (peers === 0) return global;
+  return Math.exp(
+    (peers * Math.log(Math.max(local, 1e-6)) + 4 * Math.log(Math.max(global, 1e-6))) / (peers + 4),
+  );
+}
+
+function quantile(values: number[], probability: number): number {
+  if (values.length === 0) return 1;
+  const ordered = [...values].sort((a, b) => a - b);
+  const position = (ordered.length - 1) * probability;
+  const lower = Math.floor(position);
+  const upper = Math.ceil(position);
+  return ordered[lower]! + (ordered[upper]! - ordered[lower]!) * (position - lower);
+}
+
 function categoryKey(category: string | null): string {
   return category ?? 'Uncategorized';
 }
 
-function isSetAsideProduct(protocol: Protocol): boolean {
+function setAsideReason(protocol: Protocol): string | null {
   const category = protocol.category?.toLowerCase();
   if (
     category !== undefined &&
     ['bridge', 'canonical bridge', 'liquid staking', 'liquid restaking', 'restaked btc', 'cex'].includes(category)
   ) {
-    return true;
+    return `Category is ${protocol.category}: a wrapper, bridge or exchange product of assets that already trade`;
   }
-  if (/\s+(?:v\d+(?:\.\d+)*(?:[a-z])?|\d+\.\d+(?:\.\d+)*(?:[a-z])?)$/i.test(protocol.name)) return true;
-  if (/\b(?:wrapped|staked|staking)\b/i.test(protocol.name)) return true;
-  return /^(?:binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)\b/i.test(protocol.name);
+  if (/\s+(?:v\d+(?:\.\d+)*(?:[a-z])?|\d+\.\d+(?:\.\d+)*(?:[a-z])?)$/i.test(protocol.name)) {
+    return 'Name carries a version marker: a later version of a protocol that already trades';
+  }
+  if (/\b(?:wrapped|staked|staking)\b/i.test(protocol.name)) {
+    return 'Name marks it as a wrapped or staked product of an asset that already trades';
+  }
+  if (/^(?:binance|coinbase|bybit|kraken|bitget|okx|bitfinex|gemini)\b/i.test(protocol.name)) {
+    return 'Name begins with an exchange name: an exchange\'s own product';
+  }
+  return null;
 }
 
 function ageAtSnapshot(listedAt: string | null, asOf: string): number {
@@ -160,14 +210,6 @@ function ageAtSnapshot(listedAt: string | null, asOf: string): number {
 
 function clamp(value: number, lower: number, upper: number): number {
   return Math.max(lower, Math.min(upper, value));
-}
-
-function ratioFor(
-  category: string | null,
-  categoryRatios: Map<string, number>,
-  globalRatio: number,
-): number {
-  return categoryRatios.get(categoryKey(category)) ?? globalRatio;
 }
 
 function categoryPlan(category: string | null, salt: number): string[] {
@@ -257,11 +299,31 @@ function makeFarmSteps(protocol: Protocol, salt: number): string[] {
 function makeThesis(
   protocol: Protocol,
   ratio: number,
-  growthPercent: number,
+  rawMedian: number,
+  globalMedian: number,
+  peers: number,
+  q1: number,
+  q3: number,
+  value: number,
+  valueLow: number,
+  valueHigh: number,
+  confidence: string,
+  confidenceScore: number,
+  flags: string[],
   ageYears: number,
 ): string {
   const category = protocol.category ?? 'uncategorized';
-  return `${protocol.name} has $${Math.round(protocol.tvl_usd).toLocaleString('en-US')} TVL in ${category}; its ${growthPercent.toFixed(1)}% seven-day change and ${ageYears.toFixed(1)}-year maturity are valued at a ${ratio.toFixed(3)}x category mcap/TVL median.`;
+  const chainWord = protocol.chains.length === 1 ? 'chain' : 'chains';
+  const growth = protocol.change_7d === null
+    ? 'no reported seven-day change'
+    : `${protocol.change_7d.toFixed(1)}%`;
+  const age = protocol.listed_at === null
+    ? 'an unrecorded listing date (counted as half a year)'
+    : `${ageYears.toFixed(1)} years tracked with no token recorded`;
+  const base = Math.max(0, Math.round(protocol.tvl_usd * ratio));
+  const peerWord = peers === 1 ? 'peer' : 'peers';
+  const thesis = `${protocol.name} holds $${Math.round(protocol.tvl_usd).toLocaleString('en-US')} of TVL across ${protocol.chains.length} ${chainWord} in ${category}. The ${category} category's tokenised peers trade at a median market-cap/TVL of ${rawMedian.toFixed(3)}x (from ${peers} ${peerWord}, shrunk toward the global ${globalMedian.toFixed(3)}x to the ${ratio.toFixed(3)}x used here), which puts the base implied value at $${base.toLocaleString('en-US')}. Seven-day TVL growth of ${growth} and ${age} adjust that by growth, maturity and chain breadth to the headline $${value.toLocaleString('en-US')}. Confidence is ${confidence} (${confidenceScore}/100): peer ratios run from ${q1.toFixed(3)}x to ${q3.toFixed(3)}x, so a defensible range is $${valueLow.toLocaleString('en-US')} to $${valueHigh.toLocaleString('en-US')}.${flags.length > 0 ? ` Caution flags: ${flags.join('; ')} — the range matters more than the point estimate here.` : ''}`;
+  return thesis.length <= 900 ? thesis : `${thesis.slice(0, 897).trimEnd()}...`;
 }
 
 export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Radar } {
@@ -269,34 +331,87 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
   const noToken = snapshot.protocols.filter(
     (protocol) => protocol.gecko_id === null && protocol.symbol === null && protocol.mcap_usd === null,
   );
-  const setAside = noToken.filter((protocol) => isSetAsideProduct(protocol) && !watchlist.has(protocol.slug));
+  const excludedReasons = new Map<string, string>();
+  for (const protocol of noToken) {
+    const reason = setAsideReason(protocol);
+    if (reason !== null) excludedReasons.set(protocol.slug, reason);
+  }
+  const setAside = noToken
+    .filter((protocol) => excludedReasons.has(protocol.slug) && !watchlist.has(protocol.slug))
+    .map((protocol) => ({
+      slug: protocol.slug,
+      name: protocol.name,
+      category: protocol.category,
+      tvl_usd: protocol.tvl_usd,
+      reason: excludedReasons.get(protocol.slug)!,
+    }))
+    .sort((a, b) => b.tvl_usd - a.tvl_usd || (a.slug < b.slug ? -1 : a.slug > b.slug ? 1 : 0));
   const candidates = noToken.filter(
-    (protocol) => !isSetAsideProduct(protocol) || watchlist.has(protocol.slug),
+    (protocol) => !excludedReasons.has(protocol.slug) || watchlist.has(protocol.slug),
   );
   const live = snapshot.protocols.filter(
     (protocol) => protocol.gecko_id !== null || protocol.symbol !== null || protocol.mcap_usd !== null,
   );
-  const ratios = new Map<string, number[]>();
-  const globalComparables: number[] = [];
-
-  for (const protocol of live) {
-    if (protocol.mcap_usd === null || protocol.mcap_usd <= 0 || protocol.tvl_usd <= 0) continue;
+  const rawComparables = live.flatMap((protocol) => {
+    if (protocol.mcap_usd === null || protocol.mcap_usd <= 0 || protocol.tvl_usd <= 0) return [];
     const ratio = protocol.mcap_usd / protocol.tvl_usd;
-    globalComparables.push(ratio);
+    return Number.isFinite(ratio) ? [{ protocol, ratio }] : [];
+  });
+  const allRawRatios = rawComparables.map(({ ratio }) => ratio);
+  const lowerWinsor = quantile(allRawRatios, 0.1);
+  const upperWinsor = quantile(allRawRatios, 0.9);
+  const winsorisedComparables = rawComparables.map(({ protocol, ratio }) => ({
+    protocol,
+    ratio: clamp(ratio, lowerWinsor, upperWinsor),
+  }));
+  const globalRatios = winsorisedComparables.map(({ ratio }) => ratio);
+  const globalRatio = median(globalRatios);
+  const globalQ1 = quantile(globalRatios, 0.25);
+  const globalQ3 = quantile(globalRatios, 0.75);
+  const categoryRatios = new Map<string, number[]>();
+  for (const { protocol, ratio } of winsorisedComparables) {
     const key = categoryKey(protocol.category);
-    const group = ratios.get(key) ?? [];
+    const group = categoryRatios.get(key) ?? [];
     group.push(ratio);
-    ratios.set(key, group);
+    categoryRatios.set(key, group);
   }
-
-  const globalRatio = median(globalComparables);
-  const categoryRatios = new Map<string, number>();
-  for (const [category, values] of ratios) {
-    if (values.length >= 3) categoryRatios.set(category, median(values));
+  const categoryStats = new Map<string, {
+    peers: number;
+    rawMedian: number;
+    q1: number;
+    q3: number;
+    ratio: number;
+    shrunkQ1: number;
+    shrunkQ3: number;
+  }>();
+  for (const [category, values] of categoryRatios) {
+    const peers = values.length;
+    const rawMedian = median(values);
+    const q1 = peers >= 4 ? quantile(values, 0.25) : globalQ1;
+    const q3 = peers >= 4 ? quantile(values, 0.75) : globalQ3;
+    categoryStats.set(category, {
+      peers,
+      rawMedian,
+      q1,
+      q3,
+      ratio: shrinkRatio(rawMedian, globalRatio, peers),
+      shrunkQ1: shrinkRatio(q1, globalQ1, peers),
+      shrunkQ3: shrinkRatio(q3, globalQ3, peers),
+    });
   }
 
   const rankedCandidates = candidates.map((protocol) => {
-    const ratio = ratioFor(protocol.category, categoryRatios, globalRatio);
+    const category = categoryKey(protocol.category);
+    const stats = categoryStats.get(category) ?? {
+      peers: 0,
+      rawMedian: globalRatio,
+      q1: globalQ1,
+      q3: globalQ3,
+      ratio: globalRatio,
+      shrunkQ1: globalQ1,
+      shrunkQ3: globalQ3,
+    };
+    const ratio = stats.ratio;
     const rawGrowth = protocol.change_7d ?? 0;
     const growthPercent = clamp(rawGrowth, -30, 50);
     const growthMultiplier = Math.max(0.6, 1 + (growthPercent / 100) * 0.9);
@@ -307,15 +422,42 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
       0.85,
       1.35,
     );
-    const value = Math.max(
-      1000,
-      Math.round(protocol.tvl_usd * ratio * growthMultiplier * maturityMultiplier * scaleMultiplier),
+    const chainMultiplier = 1 + 0.02 * Math.min(Math.max(protocol.chains.length - 1, 0), 5);
+    const multiplier = growthMultiplier * maturityMultiplier * scaleMultiplier * chainMultiplier;
+    const valueForRatio = (valueRatio: number): number =>
+      Math.min(100000000000000, Math.max(1000, Math.round(protocol.tvl_usd * valueRatio * multiplier)));
+    const value = valueForRatio(ratio);
+    const confidenceDispersion =
+      stats.rawMedian > 0 ? (stats.q3 - stats.q1) / stats.rawMedian : 0;
+    const peerConfidence = 100 * stats.peers / (stats.peers + 4);
+    const dispersionConfidence = 100 / (1 + Math.max(0, confidenceDispersion));
+    const completenessConfidence =
+      100 - (protocol.change_7d === null ? 20 : 0) - (protocol.listed_at === null ? 20 : 0);
+    const confidenceScore = Math.round(
+      0.5 * peerConfidence + 0.3 * dispersionConfidence + 0.2 * completenessConfidence,
     );
+    const confidence = confidenceScore >= 70 ? 'High' : confidenceScore >= 40 ? 'Moderate' : 'Low';
+    const flags: string[] = [];
+    if (protocol.change_7d !== null && protocol.change_7d <= -10) flags.push('TVL falling fast');
+    else if (protocol.change_7d !== null && protocol.change_7d < 0) flags.push('TVL slipping');
+    if (protocol.change_7d === null) flags.push('No 7-day change reported');
+    if (protocol.listed_at !== null && ageYears < 1) flags.push('Tracked under a year');
+    if (protocol.listed_at === null) flags.push('No listing date recorded');
+    if (protocol.chains.length <= 1) flags.push('Single chain');
+    if (stats.peers < 4) flags.push('Thin comparable set');
     const salt = [...protocol.slug].reduce((sum, char) => sum + char.charCodeAt(0), 0);
     return {
       protocol,
       ratio,
-      growthPercent,
+      rawMedian: stats.rawMedian,
+      peers: stats.peers,
+      q1: stats.q1,
+      q3: stats.q3,
+      valueLow: valueForRatio(stats.shrunkQ1),
+      valueHigh: valueForRatio(stats.shrunkQ3),
+      confidence,
+      confidenceScore,
+      flags,
       ageYears,
       value,
       salt,
@@ -351,11 +493,19 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
     if (value >= previousValue) value = Math.max(1000, previousValue - 1);
     previousValue = value;
     const protocol = entry.protocol;
+    const valueLow = Math.min(value, entry.valueLow);
+    const valueHigh = Math.max(value, entry.valueHigh);
     return {
       slug: protocol.slug,
       name: protocol.name,
       rank: index + 1,
       implied_value_usd: value,
+      value_low_usd: valueLow,
+      value_high_usd: valueHigh,
+      confidence: entry.confidence,
+      confidence_score: entry.confidenceScore,
+      peers: entry.peers,
+      flags: entry.flags,
       tvl_usd: protocol.tvl_usd,
       category: protocol.category,
       chains: protocol.chains,
@@ -363,20 +513,61 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
       listed_at: protocol.listed_at,
       watchlist: watchlist.has(protocol.slug),
       category_ratio: entry.ratio,
-      thesis: makeThesis(protocol, entry.ratio, entry.growthPercent, entry.ageYears),
+      thesis: makeThesis(
+        protocol,
+        entry.ratio,
+        entry.rawMedian,
+        globalRatio,
+        entry.peers,
+        entry.q1,
+        entry.q3,
+        value,
+        valueLow,
+        valueHigh,
+        entry.confidence,
+        entry.confidenceScore,
+        entry.flags,
+        entry.ageYears,
+      ),
       farm_steps: makeFarmSteps(protocol, entry.salt),
     };
   });
 
-  const usedCategoryRatios = [...categoryRatios.values()];
+  const usedCategoryRatios = [...categoryStats.values()].map(({ ratio }) => ratio);
   const medianCategoryRatio = median(
     usedCategoryRatios.length > 0 ? usedCategoryRatios : [globalRatio],
   );
   const categories = [...new Set(board.map((row) => categoryKey(row.category)))].sort();
+  const comparables = [...categoryStats.entries()]
+    .sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0))
+    .map(([category, stats]) => ({
+      category,
+      peers: stats.peers,
+      median_ratio: stats.ratio,
+      q1: stats.q1,
+      q3: stats.q3,
+      top_peers: winsorisedComparables
+        .filter(({ protocol }) => categoryKey(protocol.category) === category)
+        .sort(
+          (a, b) =>
+            b.protocol.mcap_usd! - a.protocol.mcap_usd! ||
+            (a.protocol.slug < b.protocol.slug ? -1 : a.protocol.slug > b.protocol.slug ? 1 : 0),
+        )
+        .slice(0, 5)
+        .map(({ protocol, ratio }) => ({
+          name: protocol.name,
+          slug: protocol.slug,
+          mcap_usd: protocol.mcap_usd!,
+          tvl_usd: protocol.tvl_usd,
+          ratio: Math.round(ratio * 1000) / 1000,
+        })),
+    }));
   const radar: Radar = {
     generated_from: snapshot.as_of,
     floor_usd: snapshot.floor_usd,
     rows: board,
+    comparables,
+    set_aside: setAside,
     stats: {
       candidates: candidates.length,
       set_aside: setAside.length,
@@ -386,14 +577,18 @@ export function buildRadar(snapshot: Snapshot): { board: RadarRow[]; radar: Rada
       median_category_ratio: medianCategoryRatio,
     },
     methodology: [
-      'Only protocols with no gecko id, symbol, or market cap are ranked; tokenised protocols are comparables only.',
-      'Wrapped, staked or bridged products of assets that already trade are not token launches, so the radar sets them aside instead of ranking them.',
-      'Bridge, canonical bridge, liquid staking, liquid restaking, restaked BTC, and CEX categories; versioned names; names containing wrapped, staked, or staking; and names beginning with a listed exchange are set aside. Watchlist slugs are always included.',
-      'Each category uses the median market-cap-to-TVL ratio from at least three eligible tokenised protocols; thinner categories use the global median.',
-      'The starting estimate is TVL multiplied by the applicable category ratio.',
+      'Only pre-token protocols are ranked; already-tokenised protocols with positive market cap and TVL supply the live comparable set.',
+      'The screen sets aside bridge, canonical bridge, liquid staking, liquid restaking, restaked BTC and CEX categories; watchlist slugs are never set aside.',
+      'Other set-aside rules flag names with a version marker, names containing wrapped, staked or staking, and names beginning with a supported exchange name.',
+      'Live market-cap/TVL ratios are winsorised by clamping them to the global 10th and 90th percentiles before medians and quartiles are calculated.',
+      'The category median is combined with the global median geometrically (a weighted geometric mean with four pseudo-peers at the global figure), so one outsized peer cannot set a category\'s price on its own; categories without peers use the global median.',
+      'The base estimate is TVL multiplied by the shrunken category ratio.',
       'Seven-day growth is limited to -30% through +50%; its multiplier applies 90% of that move and cannot fall below 0.6.',
       'Maturity uses elapsed days from listed_at to the snapshot date, capped at six years; missing listing dates count as half a year.',
       'A TVL scale factor based on log10(TVL / $1 million) is limited to 0.85x through 1.35x.',
+      'Chain breadth multiplies value by 1.00x for one chain, adding 0.02x per additional chain up to 1.10x.',
+      'The value range reruns the same multiplier chain with category ratio quartiles geometrically shrunk toward global quartiles; categories with fewer than four peers use global quartiles first.',
+      'Confidence weights peer support (50%, 100n/(n+4)), dispersion (30%, 100/(1+(q3-q1)/median)) and completeness (20%, 100 less 20 per missing growth or listing field); scores of 70+, 40-69 and below 40 are High, Moderate and Low.',
       'Estimates are rounded to whole dollars with a $1,000 minimum; ties are ordered by TVL and then slug.',
     ],
     categories,
@@ -415,6 +610,18 @@ export function boardIssue(board: RadarRow[], snapshot: Snapshot): string | null
     if (row.rank !== index + 1) return `Board rank at position ${index + 1} must be ${index + 1}.`;
     if (!Number.isInteger(row.implied_value_usd) || row.implied_value_usd <= 0) {
       return `Board value for "${row.slug}" must be a positive integer.`;
+    }
+    if (row.implied_value_usd > 100000000000000) {
+      return `Board value for "${row.slug}" exceeds the maximum supported value.`;
+    }
+    if (
+      !Number.isInteger(row.value_low_usd) ||
+      !Number.isInteger(row.value_high_usd) ||
+      row.value_low_usd < 1 ||
+      row.value_low_usd > row.implied_value_usd ||
+      row.value_high_usd < row.implied_value_usd
+    ) {
+      return `Board value range for "${row.slug}" must be positive integers containing its implied value.`;
     }
     if (index > 0 && row.implied_value_usd > board[index - 1]!.implied_value_usd) {
       return `Board values increase at rank ${row.rank}.`;
