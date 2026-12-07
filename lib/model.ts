@@ -570,7 +570,7 @@ function makeFarmSteps(protocol: Protocol, salt: number): { steps: string[]; sum
   const sumMinutes = steps.reduce((total, step) => total + step.minutes, 0);
   return {
     steps: steps.map(({ text }) => text),
-    summary: `Plan total: about $${sumGas} in gas across 5 steps and roughly ${sumMinutes} minutes of active work; sized for a ${tier.name} protocol — repeat the core action weekly rather than in one burst.`,
+    summary: `Plan total: about $${sumGas} in gas across 5 steps and roughly ${sumMinutes} minutes of active work; sized for ${tier.name === 'established' || tier.name === 'early' ? 'an' : 'a'} ${tier.name} protocol — repeat the core action weekly rather than in one burst.`,
   };
 }
 
